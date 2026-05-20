@@ -1,0 +1,135 @@
+// prisma/schema.prisma
+// TurisAI — Schema de base de datos
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ────────────────────────────────────────────────
+
+enum PlanType {
+  FREE
+  STARTER
+  PRO
+  BUSINESS
+}
+
+enum ContentType {
+  POST_INSTAGRAM
+  POST_FACEBOOK
+  COPY_ADS
+  DESCRIPCION
+  EMAIL
+  WHATSAPP
+  BLOG
+  SLOGAN
+}
+
+enum GenerationType {
+  CONTENT
+  IMAGE_PROMPT      // Legacy: Anthropic text prompt helper
+  IMAGE_GENERATION  // Real: OpenAI DALL-E / gpt-image-1
+}
+
+// ─── USER ─────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String   // bcrypt hash
+  name      String
+  empresa   String   @default("")
+  giro      String   @default("Otro")
+  ciudad    String   @default("Cancún, Q. Roo")
+  avatarUrl String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  subscription Subscription?
+  generations  Generation[]
+  sessions     Session[]
+
+  @@index([email])
+  @@map("users")
+}
+
+// ─── SESSION ──────────────────────────────────────────────
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  userAgent String?
+  ipAddress String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("sessions")
+}
+
+// ─── SUBSCRIPTION / CREDITS ───────────────────────────────
+
+model Subscription {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  plan            PlanType @default(FREE)
+  creditsTotal    Int      @default(10)   // total asignados este ciclo
+  creditsUsed     Int      @default(0)    // usados este ciclo
+  cycleStartDate  DateTime @default(now())
+  cycleEndDate    DateTime
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
+
+// ─── GENERATION (historial) ───────────────────────────────
+
+model Generation {
+  id             String         @id @default(cuid())
+  userId         String
+  type           GenerationType @default(CONTENT)
+  contentType    ContentType?
+
+  // Text generation fields
+  negocio        String         @default("")
+  servicio       String         @default("")
+  publico        String         @default("")
+  tono           String         @default("Profesional")
+  extras         String         @default("")
+  prompt         String         @db.Text
+  result         String         @db.Text
+
+  // Image generation fields (populated when type = IMAGE_GENERATION)
+  // NOTE: For production, replace imageUrl storage with S3/R2/Cloudinary CDN URLs
+  // instead of base64 data URIs to reduce DB size.
+  imageUrl       String?        @db.Text   // base64 data URI ("data:image/png;base64,...")
+  imageSize      String?                   // e.g. "1024x1024", "1792x1024"
+  imageModel     String?                   // e.g. "dall-e-3", "gpt-image-1"
+  imageQuality   String?                   // "standard" | "hd"
+  revisedPrompt  String?        @db.Text   // DALL-E 3 auto-revised prompt
+
+  creditsUsed    Int            @default(1)
+  createdAt      DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, type])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("generations")
+}
